@@ -93,8 +93,10 @@ select option{background:#141b42;color:var(--text)}
 .stat .row{display:grid;grid-template-columns:74px 1fr 40px;gap:10px;align-items:center;font-size:.9rem}
 .track{height:11px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden}
 .fill{height:100%;border-radius:99px;transition:width .55s ease}
-.evo-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0}
-.evo-actions .btn{flex:1 1 150px}
+.evo-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px 0 4px;position:relative;z-index:2}
+.evo-actions .btn{flex:1 1 140px;padding:13px 10px;font-size:1rem}
+.screen .evo-target{position:relative;z-index:2;margin-top:10px;text-align:left}
+.screen .evo-target label{color:var(--yellow);font-weight:900;font-size:.82rem;text-transform:uppercase;letter-spacing:.04em}
 .btn.regress{background:linear-gradient(120deg,#2a75bb,#7b2ff7);border-color:#b9a7ff;color:#fff;box-shadow:0 0 18px rgba(123,47,247,.45)}
 .btn.regress:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
 .evo-target{margin:0 auto 4px;max-width:260px}
@@ -436,17 +438,17 @@ function renderFicha(d,tree){
     <h3 id="fichaName">${fmtName(d.name)}</h3>
     <div class="meta">#${String(d.id).padStart(4,"0")} · Geração ${genOf(d.id)} · ${regionOf(d.id)} · ${d.height} m · ${d.weight} kg</div>
     <div class="types" style="margin:8px 0">${d.types.map(t=>`<span class="type" style="background:${TYPES[t][1]}">${TYPES[t][0]}</span>`).join("")}</div>
+    ${nextEvos.length>1?`<div class="evo-target"><label for="evoTarget">Evoluir para</label>
+      <select id="evoTarget">${nextEvos.map(x=>`<option value="${x.id}">${fmtName(x.name)} · Gen ${GEN_ROMAN[genOf(x.id)-1]}</option>`).join("")}</select></div>`:""}
+    <div class="evo-actions">
+      ${prevEvo?`<button class="btn regress" id="regressBtn" type="button">⏪ REGREDIR para ${fmtName(prevEvo.name)}</button>`
+        :`<button class="btn regress" type="button" disabled>⏪ FORMA BASE</button>`}
+      ${nextEvos.length?`<button class="btn primary" id="evolveBtn" type="button">⚡ EVOLUIR${nextEvos.length===1?` para ${fmtName(nextEvos[0].name)}`:""}</button>`
+        :`<button class="btn primary" type="button" disabled>★ FORMA FINAL ★</button>`}
+    </div>
   </div>
   <div class="progress" id="evoProgress"><div class="fill" id="evoFill" style="width:0%"></div></div>
   <p class="announce" id="announce" role="status"></p>
-  ${nextEvos.length>1?`<div class="evo-target"><label for="evoTarget">Evoluir para</label>
-    <select id="evoTarget">${nextEvos.map(x=>`<option value="${x.id}">${fmtName(x.name)} · Gen ${GEN_ROMAN[genOf(x.id)-1]}</option>`).join("")}</select></div>`:""}
-  <div class="evo-actions">
-    ${prevEvo?`<button class="btn regress" id="regressBtn" type="button">⏪ REGREDIR para ${fmtName(prevEvo.name)}</button>`
-      :`<button class="btn regress" type="button" disabled>⏪ FORMA BASE</button>`}
-    ${nextEvos.length?`<button class="btn primary" id="evolveBtn" type="button">⚡ EVOLUIR${nextEvos.length===1?` para ${fmtName(nextEvos[0].name)}`:""}</button>`
-      :`<button class="btn primary" type="button" disabled>★ FORMA FINAL ★</button>`}
-  </div>
   <h3 style="margin:16px 0 4px">🌳 Árvore de evolução</h3>
   <p class="evo-note">Cadeia completa da PokéAPI, incluindo evoluções que só apareceram em outra geração (selo ↗). Clique em qualquer nó.</p>
   <div class="evo-tree-wrap"><div class="evo-tree">${evoTreeHTML(tree,d.id)}</div></div>
