@@ -93,12 +93,25 @@ select option{background:#141b42;color:var(--text)}
 .stat .row{display:grid;grid-template-columns:74px 1fr 40px;gap:10px;align-items:center;font-size:.9rem}
 .track{height:11px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden}
 .fill{height:100%;border-radius:99px;transition:width .55s ease}
-.evo-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;margin:10px 0}
-.evo-node{background:rgba(7,11,30,.6);border:1px solid var(--border);border-radius:14px;padding:8px;cursor:pointer;text-align:center;min-width:78px}
+.evo-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+.evo-actions .btn{flex:1 1 150px}
+.btn.regress{background:linear-gradient(120deg,#2a75bb,#7b2ff7);border-color:#b9a7ff;color:#fff;box-shadow:0 0 18px rgba(123,47,247,.45)}
+.btn.regress:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.evo-target{margin:0 auto 4px;max-width:260px}
+.evo-tree-wrap{overflow-x:auto;padding:12px 6px 14px;border:1px solid var(--border);border-radius:16px;
+  background:radial-gradient(420px 220px at 50% 0%,rgba(255,203,5,.14),transparent 65%),rgba(7,11,30,.55)}
+.evo-tree{display:flex;justify-content:flex-start;min-width:min-content;margin:0 auto;width:max-content;max-width:none}
+.evo-branch{display:flex;align-items:center;gap:6px}
+.evo-children{display:flex;flex-direction:column;gap:10px;justify-content:center}
+.evo-node{background:rgba(7,11,30,.72);border:1px solid var(--border);border-radius:14px;padding:8px 7px;cursor:pointer;text-align:center;width:92px;flex:none;color:var(--text)}
 .evo-node:hover,.evo-node.current{border-color:var(--yellow)}
-.evo-node img{width:58px;height:58px;object-fit:contain}
-.evo-node div{font-size:.78rem;font-weight:700;text-transform:capitalize}
-.arrow{color:var(--yellow);font-weight:900}
+.evo-node.current{box-shadow:0 0 0 2px var(--yellow),0 0 18px rgba(255,203,5,.35);background:rgba(255,203,5,.13)}
+.evo-node img{width:60px;height:60px;object-fit:contain}
+.evo-node .evo-name{font-size:.78rem;font-weight:800;text-transform:capitalize;line-height:1.2}
+.evo-node .evo-gen{font-size:.68rem;font-weight:800;color:var(--cyan);margin-top:3px}
+.evo-node .evo-cross{display:inline-block;margin-top:4px;padding:2px 6px;border-radius:999px;background:rgba(255,203,5,.18);border:1px solid var(--yellow);color:var(--yellow);font-size:.62rem;font-weight:900}
+.arrow{color:var(--yellow);font-weight:900;font-size:1.15rem;flex:none}
+.evo-note{color:var(--muted);font-size:.85rem;margin:6px 0 0}
 .bars{display:grid;gap:8px}
 .bar-row{display:grid;grid-template-columns:110px 1fr 52px;gap:10px;align-items:center;font-size:.9rem}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:18px}
@@ -112,6 +125,8 @@ select option{background:#141b42;color:var(--text)}
 .spinner{width:44px;height:44px;margin:0 auto 12px;border-radius:50%;border:5px solid rgba(255,255,255,.15);border-top-color:var(--yellow);animation:spin 0.9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .particle{position:absolute;font-weight:900;pointer-events:none;z-index:3;animation:rise 1.5s ease-out forwards}
+.particle.fall{animation:fall 1.5s ease-in forwards}
+@keyframes fall{from{transform:translateY(-170px) rotate(-30deg);opacity:0}25%{opacity:1}to{transform:translateY(30px) rotate(20deg);opacity:0}}
 @keyframes rise{to{transform:translateY(-190px) rotate(40deg);opacity:0}}
 .shaking{animation:shake .12s infinite}
 @keyframes shake{0%{transform:translate(2px,-1px)}50%{transform:translate(-3px,2px)}100%{transform:translate(2px,1px)}}
@@ -242,8 +257,8 @@ let shown=0;
 let genFilter=0, typeFilter="", regionFilter="", sortBy="numero", query="";
 const detailCache=new Map(); // id -> detail
 const typeCache=new Map();   // type -> Set(ids<=1025)
-const chainCache=new Map();  // speciesId -> stages [[{id,name}],...]
-let selectedId=null, nextEvos=[], evolving=false;
+const chainCache=new Map();  // evolution-chain URL -> árvore {id,name,children[]}
+let selectedId=null, nextEvos=[], prevEvo=null, evolving=false;
 
 const $=id=>document.getElementById(id);
 const genOf=id=>GEN_RANGES.findIndex(([a,b])=>id>=a&&id<=b)+1;
@@ -359,18 +374,45 @@ async function loadTypeChart(){
   $("typeChart").innerHTML=rows.map(([t,c])=>`<div class="bar-row"><span>${TYPES[t][0]}</span>
     <div class="track"><div class="fill" style="width:${c/max*100}%;background:${TYPES[t][1]}"></div></div><strong>${c}</strong></div>`).join("");
 }
-async function evolutionStages(speciesUrl){
+async function evolutionTree(speciesUrl){
   const species=await getJSON(speciesUrl);
   const chainUrl=species.evolution_chain.url;
   if(chainCache.has(chainUrl))return chainCache.get(chainUrl);
   const chain=(await getJSON(chainUrl)).chain;
-  const stages=[];
-  (function walk(node,depth){
-    const id=Number(node.species.url.split("/").filter(Boolean).pop());
-    (stages[depth]=stages[depth]||[]).push({id,name:node.species.name});
-    node.evolves_to.forEach(n=>walk(n,depth+1));
-  })(chain,0);
-  chainCache.set(chainUrl,stages);return stages;
+  // Árvore real pai→filhos (não achata por estágio): preserva ramificações
+  // (Eevee, Wurmple) e evoluções introduzidas em gerações posteriores
+  // (Magneton→Magnezone Gen IV, Eevee→Sylveon Gen VI etc.), pois a
+  // PokéAPI devolve a cadeia completa da espécie.
+  const build=node=>({
+    id:Number(node.species.url.split("/").filter(Boolean).pop()),
+    name:node.species.name,
+    children:(node.evolves_to||[]).map(build).filter(x=>x.id<=TOTAL)
+  });
+  const tree=build(chain);
+  chainCache.set(chainUrl,tree);return tree;
+}
+function findInTree(node,id,parent=null){
+  if(node.id===id)return{node,parent};
+  for(const child of node.children){
+    const found=findInTree(child,id,node);
+    if(found)return found;
+  }
+  return null;
+}
+const GEN_ROMAN=["I","II","III","IV","V","VI","VII","VIII","IX"];
+function evoTreeHTML(node,currentId,parentGen=0){
+  const gen=genOf(node.id);
+  const cross=parentGen&&gen!==parentGen;
+  const self=`<button class="evo-node${node.id===currentId?" current":""}" data-evo="${node.id}" type="button"
+      aria-label="${fmtName(node.name)}, geração ${GEN_ROMAN[gen-1]}" ${node.id===currentId?'aria-current="true"':""}>
+    <img loading="lazy" src="${ART(node.id)}" alt="${fmtName(node.name)}">
+    <div class="evo-name">${fmtName(node.name)}</div>
+    <div class="evo-gen">Gen ${GEN_ROMAN[gen-1]} · ${regionOf(node.id)}</div>
+    ${cross?`<span class="evo-cross">↗ outra geração</span>`:""}
+  </button>`;
+  if(!node.children.length)return `<div class="evo-branch">${self}</div>`;
+  return `<div class="evo-branch">${self}<span class="arrow" aria-hidden="true">➜</span>
+    <div class="evo-children">${node.children.map(c=>evoTreeHTML(c,currentId,gen)).join("")}</div></div>`;
 }
 async function selectPokemon(id){
   selectedId=id;
@@ -378,13 +420,14 @@ async function selectPokemon(id){
   $("fichaBody").innerHTML=`<div class="loading"><div class="spinner"></div>Carregando ficha…</div>`;
   try{
     const d=await loadDetail(id);
-    const stages=await evolutionStages(d.speciesUrl);
-    const myStage=stages.findIndex(s=>s.some(x=>x.id===id));
-    nextEvos=(stages[myStage+1]||[]).filter(x=>x.id<=TOTAL);
-    renderFicha(d,stages);
+    const tree=await evolutionTree(d.speciesUrl);
+    const found=findInTree(tree,id);
+    nextEvos=found?found.node.children:[];
+    prevEvo=found?found.parent:null;
+    renderFicha(d,tree);
   }catch(e){$("fichaBody").innerHTML=`<div class="loading">Não foi possível carregar. Tente novamente.</div>`;}
 }
-function renderFicha(d,stages){
+function renderFicha(d,tree){
   const maxStat=255;
   $("fichaBody").innerHTML=`
   <div class="screen" id="screen">
@@ -396,35 +439,46 @@ function renderFicha(d,stages){
   </div>
   <div class="progress" id="evoProgress"><div class="fill" id="evoFill" style="width:0%"></div></div>
   <p class="announce" id="announce" role="status"></p>
-  <div style="text-align:center;margin:10px 0">
-    ${nextEvos.length?`<button class="btn primary" id="evolveBtn" type="button">⚡ EVOLUIR para ${fmtName(nextEvos[0].name)}</button>`
+  ${nextEvos.length>1?`<div class="evo-target"><label for="evoTarget">Evoluir para</label>
+    <select id="evoTarget">${nextEvos.map(x=>`<option value="${x.id}">${fmtName(x.name)} · Gen ${GEN_ROMAN[genOf(x.id)-1]}</option>`).join("")}</select></div>`:""}
+  <div class="evo-actions">
+    ${prevEvo?`<button class="btn regress" id="regressBtn" type="button">⏪ REGREDIR para ${fmtName(prevEvo.name)}</button>`
+      :`<button class="btn regress" type="button" disabled>⏪ FORMA BASE</button>`}
+    ${nextEvos.length?`<button class="btn primary" id="evolveBtn" type="button">⚡ EVOLUIR${nextEvos.length===1?` para ${fmtName(nextEvos[0].name)}`:""}</button>`
       :`<button class="btn primary" type="button" disabled>★ FORMA FINAL ★</button>`}
   </div>
+  <h3 style="margin:16px 0 4px">🌳 Árvore de evolução</h3>
+  <p class="evo-note">Cadeia completa da PokéAPI, incluindo evoluções que só apareceram em outra geração (selo ↗). Clique em qualquer nó.</p>
+  <div class="evo-tree-wrap"><div class="evo-tree">${evoTreeHTML(tree,d.id)}</div></div>
   <h3 style="margin:14px 0 4px">Stats base (BST ${d.bst})</h3>
   ${Object.entries(d.stats).map(([k,v])=>`<div class="stat"><div class="row"><span>${STAT_LABELS[k]}</span>
     <div class="track"><div class="fill" style="width:${v/maxStat*100}%;background:${STAT_COLORS[k]}"></div></div><strong>${v}</strong></div></div>`).join("")}
-  <p class="meta">Habilidades: ${d.abilities.join(", ")}</p>
-  <h3 style="margin:14px 0 4px">Cadeia de evolução</h3>
-  <div class="evo-line">${stages.map((stage,i)=>`
-    ${i?'<span class="arrow">➜</span>':""}
-    ${stage.map(x=>`<button class="evo-node${x.id===d.id?" current":""}" data-evo="${x.id}" type="button">
-      <img loading="lazy" src="${ART(x.id)}" alt="${fmtName(x.name)}"><div>${fmtName(x.name)}</div></button>`).join("")}`).join("")}
-  </div>`;
-  const btn=$("evolveBtn");if(btn)btn.addEventListener("click",evolve);
+  <p class="meta">Habilidades: ${d.abilities.join(", ")}</p>`;
+  const btn=$("evolveBtn");if(btn)btn.addEventListener("click",()=>{
+    const sel=$("evoTarget");
+    const target=sel?nextEvos.find(x=>x.id===Number(sel.value)):nextEvos[0];
+    transform(target,"evolve");
+  });
+  const rbtn=$("regressBtn");if(rbtn)rbtn.addEventListener("click",()=>transform(prevEvo,"regress"));
   $("fichaBody").querySelectorAll("[data-evo]").forEach(b=>b.addEventListener("click",()=>selectPokemon(Number(b.dataset.evo))));
 }
-async function evolve(){
-  if(evolving||!nextEvos.length)return;evolving=true;
-  const target=nextEvos[0], img=$("fichaImg"), screen=$("screen"), btn=$("evolveBtn");
-  btn.disabled=true;$("announce").textContent="O quê?! Está evoluindo…";
-  const bar=$("evoProgress"),fill=$("evoFill");bar.style.display="block";
+async function transform(target,direction){
+  if(evolving||!target)return;evolving=true;
+  const img=$("fichaImg"), screen=$("screen");
+  document.querySelectorAll("#evolveBtn,#regressBtn,#evoTarget").forEach(el=>el.disabled=true);
+  const regress=direction==="regress";
+  $("announce").textContent=regress?"O quê?! Está regredindo…":"O quê?! Está evoluindo…";
+  const bar=$("evoProgress"),fill=$("evoFill");bar.style.display="block";fill.style.width="0%";
   img.classList.add("shaking");
-  const glyphs=["✦","◆","⚡","★","●"];
-  for(let i=0;i<42;i++){const s=document.createElement("span");s.className="particle";
-    s.textContent=glyphs[i%glyphs.length];s.style.left=(8+Math.random()*84)+"%";s.style.bottom="18%";
-    s.style.color=["#ffcb05","#4cc9f0","#ee1515","#fff"][i%4];s.style.fontSize=(12+Math.random()*18)+"px";
+  const glyphs=regress?["⏪","↩","◆","✦","●"]:["✦","◆","⚡","★","●"];
+  for(let i=0;i<42;i++){const s=document.createElement("span");
+    s.className="particle"+(regress?" fall":"");
+    s.textContent=glyphs[i%glyphs.length];s.style.left=(8+Math.random()*84)+"%";
+    s.style.bottom=regress?"72%":"18%";
+    s.style.color=(regress?["#b9a7ff","#4cc9f0","#7b2ff7","#fff"]:["#ffcb05","#4cc9f0","#ee1515","#fff"])[i%4];
+    s.style.fontSize=(12+Math.random()*18)+"px";
     s.style.animationDelay=(Math.random()*0.7)+"s";screen.appendChild(s);setTimeout(()=>s.remove(),2400);}
-  let p=0;const tick=setInterval(()=>{p=Math.min(100,p+4);fill.style.width=p+"%";
+  let p=0;const tick=setInterval(()=>{p=Math.min(100,p+4);fill.style.width=regress?(100-p)+"%":p+"%";
     if(p>45)img.classList.add("silhouette");if(p>=100)clearInterval(tick);},55);
   const preload=new Image();preload.src=ART(target.id);
   await new Promise(r=>setTimeout(r,1500));
@@ -432,7 +486,7 @@ async function evolve(){
   await new Promise(r=>setTimeout(r,220));
   img.classList.remove("shaking","silhouette");
   await selectPokemon(target.id);
-  $("announce").textContent=`🎉 Evoluiu para ${fmtName(target.name)}!`;
+  $("announce").textContent=regress?`⏪ Regrediu para ${fmtName(target.name)}!`:`🎉 Evoluiu para ${fmtName(target.name)}!`;
   evolving=false;
 }
 async function vsCard(el,name){
